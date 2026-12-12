@@ -21,3 +21,10 @@ for (const { input, output, size } of targets) {
   await sharp(inputPath).resize(size, size).png({ compressionLevel: 9 }).toFile(outputPath);
   console.log(`Wrote ${output}`);
 }
+
+// Social share card (og:image / twitter:image), 1200x630
+await sharp(path.join(publicDir, "og-image.svg"))
+  .resize(1200, 630)
+  .png({ compressionLevel: 9 })
+  .toFile(path.join(publicDir, "og-image.png"));
+console.log("Wrote og-image.png");

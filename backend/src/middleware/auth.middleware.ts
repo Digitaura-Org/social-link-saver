@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
+import prisma from '../lib/prisma.js';
 
 export interface AuthRequest extends Request {
   userId?: string;
@@ -9,7 +10,7 @@ export interface AuthRequest extends Request {
   };
 }
 
-export const authenticate = (
+export const authenticate = async (
   req: AuthRequest,
   res: Response,
   next: NextFunction
@@ -28,22 +29,32 @@ export const authenticate = (
       throw new Error('JWT_SECRET is not defined');
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; email: string };
-    
-    req.userId = decoded.userId;
+    const decoded = jwt.verify(token, JWT_SECRET) as { userId: string; email: string; tv?: number };
+
+    // Reject tokens for deleted accounts and tokens revoked by a password reset / sign-out-everywhere.
+    const user = await prisma.user.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, email: true, tokenVersion: true },
+    });
+    if (!user || (decoded.tv ?? 0) !== user.tokenVersion) {
+      return res.status(401).json({ error: 'Session expired. Please sign in again.' });
+    }
+
+    req.userId = user.id;
     req.user = {
-      id: decoded.userId,
-      email: decoded.email,
+      id: user.id,
+      email: user.email,
     };
 
     next();
   } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError) {
-      return res.status(401).json({ error: 'Invalid token' });
-    }
     if (error instanceof jwt.TokenExpiredError) {
       return res.status(401).json({ error: 'Token expired' });
     }
+    if (error instanceof jwt.JsonWebTokenError) {
+      return res.status(401).json({ error: 'Invalid token' });
+    }
+    console.error('Authentication error:', error);
     return res.status(500).json({ error: 'Authentication error' });
   }
 };

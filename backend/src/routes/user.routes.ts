@@ -1,4 +1,5 @@
 import express, { type Response } from 'express';
+import bcrypt from 'bcryptjs';
 import { body, validationResult } from 'express-validator';
 import prisma from '../lib/prisma.js';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware.js';
@@ -22,11 +23,6 @@ router.get('/profile', async (req: AuthRequest, res: Response) => {
         avatarUrl: true,
         createdAt: true,
         profile: true,
-        subscription: {
-          include: {
-            plan: true,
-          },
-        },
         _count: {
           select: {
             links: true,
@@ -98,6 +94,32 @@ router.put(
     } catch (error) {
       console.error('Update profile error:', error);
       res.status(500).json({ error: 'Failed to update profile' });
+    }
+  }
+);
+
+// Permanently delete the signed-in account and everything in it (links, categories, tags cascade).
+router.delete(
+  '/me',
+  [body('password').isString().notEmpty()],
+  async (req: AuthRequest, res: Response) => {
+    try {
+      if (!validationResult(req).isEmpty()) {
+        return res.status(400).json({ error: 'Enter your password to delete the account.' });
+      }
+      const user = await prisma.user.findUnique({ where: { id: req.userId! } });
+      if (!user) {
+        return res.status(404).json({ error: 'User not found' });
+      }
+      const ok = await bcrypt.compare(req.body.password, user.password);
+      if (!ok) {
+        return res.status(401).json({ error: 'Incorrect password' });
+      }
+      await prisma.user.delete({ where: { id: user.id } });
+      res.json({ message: 'Account deleted' });
+    } catch (error) {
+      console.error('Delete account error:', error);
+      res.status(500).json({ error: 'Failed to delete account' });
     }
   }
 );

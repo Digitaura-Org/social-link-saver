@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useTranslation } from "@/contexts/LanguageContext";
 import { useToast } from "@/hooks/use-toast";
@@ -13,6 +13,8 @@ const Login = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resending, setResending] = useState(false);
   const { toast } = useToast();
   const { refreshUser } = useAuth();
   const { t } = useTranslation();
@@ -43,6 +45,11 @@ const Login = () => {
 
       navigate("/app");
     } catch (error: unknown) {
+      if (error instanceof ApiError && error.code === "EMAIL_NOT_VERIFIED") {
+        setNeedsVerification(true);
+        toast({ title: t("auth.emailNotVerifiedTitle"), description: error.message });
+        return;
+      }
       const message = error instanceof Error ? error.message : t("auth.invalidCredentials");
       toast({
         title: t("auth.loginFailed"),
@@ -61,6 +68,33 @@ const Login = () => {
       promoTitle={t("auth.promoLoginTitle")}
       promoHighlight={t("auth.promoLoginHighlight")}
     >
+      {needsVerification && (
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+          <p className="font-semibold">{t("auth.emailNotVerifiedTitle")}</p>
+          <button
+            type="button"
+            disabled={resending}
+            className="mt-2 font-semibold text-indigo-600 hover:underline disabled:opacity-50"
+            onClick={async () => {
+              setResending(true);
+              try {
+                await api.resendVerification(email);
+                toast({ title: t("common.success"), description: t("auth.verificationResent") });
+              } catch (error: unknown) {
+                toast({
+                  title: t("common.error"),
+                  description: error instanceof Error ? error.message : t("common.error"),
+                  variant: "destructive",
+                });
+              } finally {
+                setResending(false);
+              }
+            }}
+          >
+            {resending ? t("auth.sending") : t("auth.resendVerification")}
+          </button>
+        </div>
+      )}
       <form onSubmit={handleLogin} className="space-y-5">
         <div className="space-y-2">
           <Label htmlFor="email" className="text-gray-700">
@@ -77,9 +111,14 @@ const Login = () => {
           />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="password" className="text-gray-700">
-            {t("auth.password")}
-          </Label>
+          <div className="flex items-center justify-between gap-2">
+            <Label htmlFor="password" className="text-gray-700">
+              {t("auth.password")}
+            </Label>
+            <Link to="/forgot-password" className="text-sm font-medium text-indigo-600 hover:underline">
+              {t("auth.forgotPassword")}
+            </Link>
+          </div>
           <Input
             id="password"
             type="password"

@@ -14,6 +14,7 @@ const Signup = () => {
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const { toast } = useToast();
   const { refreshUser } = useAuth();
   const { t } = useTranslation();
@@ -31,7 +32,7 @@ const Signup = () => {
       return;
     }
 
-    if (password.length < 6) {
+    if (password.length < 8) {
       toast({
         title: t("auth.weakPassword"),
         description: t("auth.passwordMinLength"),
@@ -43,7 +44,11 @@ const Signup = () => {
     setLoading(true);
 
     try {
-      await api.register(email, password, fullName);
+      const result = await api.register(email, password, fullName);
+      if (result.verificationRequired || !result.token) {
+        setSentTo(email.trim());
+        return;
+      }
       await refreshUser();
 
       toast({
@@ -71,6 +76,30 @@ const Signup = () => {
       promoTitle={t("auth.promoSignupTitle")}
       promoHighlight={t("auth.promoSignupHighlight")}
     >
+      {sentTo ? (
+        <div role="status" className="space-y-3 rounded-xl border border-indigo-100 bg-indigo-50 p-5 text-sm text-indigo-900">
+          <p className="text-base font-semibold">{t("auth.checkEmailTitle")}</p>
+          <p>{t("auth.checkEmailBody", { email: sentTo })}</p>
+          <button
+            type="button"
+            className="font-semibold text-indigo-600 hover:underline"
+            onClick={async () => {
+              try {
+                await api.resendVerification(sentTo);
+                toast({ title: t("common.success"), description: t("auth.verificationResent") });
+              } catch (error: unknown) {
+                toast({
+                  title: t("common.error"),
+                  description: error instanceof Error ? error.message : t("common.error"),
+                  variant: "destructive",
+                });
+              }
+            }}
+          >
+            {t("auth.resendVerification")}
+          </button>
+        </div>
+      ) : (
       <form onSubmit={handleSignup} className="space-y-5">
         <div className="space-y-2">
           <Label htmlFor="fullName" className="text-gray-700">
@@ -112,7 +141,7 @@ const Signup = () => {
             onChange={(e) => setPassword(e.target.value)}
             className="h-11 rounded-xl border-gray-200 bg-gray-50 focus-visible:ring-indigo-500"
             required
-            minLength={6}
+            minLength={8}
           />
           <p className="text-xs text-gray-400">{t("auth.passwordHint")}</p>
         </div>
@@ -124,6 +153,7 @@ const Signup = () => {
           {loading ? t("auth.creatingAccount") : t("auth.signUpFree")}
         </Button>
       </form>
+      )}
 
       <p className="mt-3 text-center text-xs text-gray-400">{t("common.noCreditCard")}</p>
 

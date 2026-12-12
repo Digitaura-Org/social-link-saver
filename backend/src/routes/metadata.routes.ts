@@ -1,6 +1,9 @@
 import express, { type Request, type Response } from "express";
 import { body, validationResult } from "express-validator";
 import { extractMetadataWithAI } from "../lib/aiMetadata.js";
+import { assertPublicHttpUrl, BlockedUrlError } from "../lib/safeFetch.js";
+import { authenticate, type AuthRequest } from "../middleware/auth.middleware.js";
+import { rateLimit } from "../middleware/rateLimit.js";
 import {
 	isAllowedFacebookHost,
 	facebookSharePathNeedsResolve,
@@ -50,13 +53,23 @@ router.get("/resolve-facebook-url", handleFacebookResolveUrl);
 
 /**
  * POST /api/metadata/extract
- * Extracts metadata from a URL (title, description, platform). No API key required.
+ * Extracts metadata from a URL (title, description, platform).
+ * Requires a session, refuses private/internal addresses and is rate limited per user.
  * Body: { url: string, content?: string }
  */
 router.post(
 	'/extract',
+	authenticate,
+	rateLimit({
+		limit: 30,
+		windowMs: 60 * 1000,
+		key: (req) => (req as AuthRequest).userId ?? req.ip ?? 'unknown',
+		message: 'Too many lookups. Please wait a moment.',
+	}),
 	[
-		body('url').isURL().withMessage('Valid URL is required'),
+		body('url')
+			.isURL({ protocols: ['http', 'https'], require_protocol: true })
+			.withMessage('Valid http(s) URL is required'),
 		body('content').optional().isString(),
 	],
 	async (req: express.Request, res: Response) => {
@@ -67,6 +80,15 @@ router.post(
 			}
 
 			const { url, content } = req.body;
+
+			try {
+				await assertPublicHttpUrl(url);
+			} catch (e) {
+				if (e instanceof BlockedUrlError) {
+					return res.status(400).json({ error: e.message });
+				}
+				throw e;
+			}
 
 			const metadata = await extractMetadataWithAI(url, content);
 
@@ -80,7 +102,7 @@ router.post(
 
 			// Return error but don't fail completely
 			res.status(500).json({
-				error: error.message || 'Failed to extract metadata',
+				error: 'Failed to extract metadata',
 				fallback: true,
 			});
 		}
