@@ -1,10 +1,7 @@
 import { Link } from "react-router-dom";
 import { Bookmark } from "lucide-react";
 import { useTranslation } from "@/contexts/LanguageContext";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { AnimateIn } from "./AnimateIn";
-import { FacebookIcon, InstagramIcon, LinkedInIcon } from "./PlatformIcons";
 import type { TranslationKey } from "@/i18n";
 
 const footerSections: {
@@ -63,22 +60,6 @@ export const LandingFooter = () => {
             >
               {t("nav.contact")} →
             </Link>
-            <div className="flex gap-3">
-              {[
-                { Icon: FacebookIcon, label: "Facebook" },
-                { Icon: InstagramIcon, label: "Instagram" },
-                { Icon: LinkedInIcon, label: "LinkedIn" },
-              ].map(({ Icon, label }) => (
-                <a
-                  key={label}
-                  href="#"
-                  aria-label={label}
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-gray-100 text-gray-500 transition-all hover:scale-110 hover:bg-indigo-100 hover:text-indigo-600"
-                >
-                  <Icon />
-                </a>
-              ))}
-            </div>
           </AnimateIn>
 
           {/* {footerSections.map(({ titleKey, linkKeys, id }, colIndex) => (
@@ -101,27 +82,6 @@ export const LandingFooter = () => {
             </AnimateIn>
           ))} */}
 
-          <AnimateIn variant="fade-up" delay={340}>
-            <div id="pricing">
-              <h4 className="mb-4 text-sm font-bold text-gray-900">{t("landing.footer.stayInLoop")}</h4>
-              <p className="mb-3 text-sm text-gray-500">{t("landing.footer.newsletterDesc")}</p>
-              <form
-                className="flex flex-col gap-2"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                }}
-              >
-                <Input
-                  type="email"
-                  placeholder={t("landing.footer.emailPlaceholder")}
-                  className="rounded-full border-gray-200 bg-gray-50 transition-shadow focus:shadow-md"
-                />
-                <Button type="submit" className="rounded-full bg-indigo-600 transition-transform hover:scale-105 hover:bg-indigo-700 active:scale-95">
-                  {t("common.subscribe")}
-                </Button>
-              </form>
-            </div>
-          </AnimateIn>
         </div>
 
         <AnimateIn variant="fade" delay={200}>

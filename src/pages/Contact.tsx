@@ -10,8 +10,10 @@ import { formFieldClass } from "@/lib/formStyles";
 import { useToast } from "@/hooks/use-toast";
 import { AnimateIn } from "@/components/landing/AnimateIn";
 import { Clock, Mail, MessageSquare } from "lucide-react";
+import { api } from "@/lib/api";
 
-const SUPPORT_EMAIL = "support@linknest.com";
+/** Optional public support address on your own domain; the form works without it. */
+const SUPPORT_EMAIL = (import.meta.env.VITE_SUPPORT_EMAIL as string | undefined)?.trim() || "";
 
 const Contact = () => {
   const { t } = useTranslation();
@@ -21,8 +23,9 @@ const Contact = () => {
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [website, setWebsite] = useState(""); // honeypot: hidden from people, filled by bots
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !subject.trim() || !message.trim()) {
       toast({
@@ -34,15 +37,29 @@ const Contact = () => {
     }
 
     setSubmitting(true);
-    const body = `${t("contact.emailBodyIntro", { name: name.trim(), email: email.trim() })}\n\n${message.trim()}`;
-    const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject.trim())}&body=${encodeURIComponent(body)}`;
-    window.location.href = mailto;
-
-    toast({
-      title: t("contact.successTitle"),
-      description: t("contact.successDesc", { email: SUPPORT_EMAIL }),
-    });
-    setSubmitting(false);
+    try {
+      await api.sendContactMessage({
+        name: name.trim(),
+        email: email.trim(),
+        subject: subject.trim(),
+        message: message.trim(),
+        website,
+      });
+      toast({
+        title: t("contact.successTitle"),
+        description: t("contact.successDesc"),
+      });
+      setSubject("");
+      setMessage("");
+    } catch (error: unknown) {
+      toast({
+        title: t("contact.sendFailed"),
+        description: error instanceof Error ? error.message : t("common.error"),
+        variant: "destructive",
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -63,12 +80,16 @@ const Contact = () => {
                   <Mail className="h-5 w-5" />
                 </div>
                 <h2 className="text-sm font-bold text-gray-900">{t("contact.getInTouch")}</h2>
-                <a
-                  href={`mailto:${SUPPORT_EMAIL}`}
-                  className="mt-2 block text-sm font-medium text-indigo-600 hover:text-indigo-700"
-                >
-                  {SUPPORT_EMAIL}
-                </a>
+                {SUPPORT_EMAIL ? (
+                  <a
+                    href={`mailto:${SUPPORT_EMAIL}`}
+                    className="mt-2 block text-sm font-medium text-indigo-600 hover:text-indigo-700"
+                  >
+                    {SUPPORT_EMAIL}
+                  </a>
+                ) : (
+                  <p className="mt-2 text-sm text-gray-500">{t("contact.subtitle")}</p>
+                )}
               </div>
               <div className="rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
                 <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-sky-100 text-sky-600">
@@ -92,6 +113,16 @@ const Contact = () => {
                 </div>
 
                 <div className="space-y-4">
+                  <input
+                    type="text"
+                    name="website"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    value={website}
+                    onChange={(e) => setWebsite(e.target.value)}
+                    className="absolute -left-[9999px] h-0 w-0 opacity-0"
+                  />
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor="contact-name" className="text-gray-700">

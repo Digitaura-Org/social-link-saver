@@ -9,8 +9,16 @@ import { AppBottomNav } from "@/components/app/AppBottomNav";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import { CreditCard, LogOut, User } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { LogOut, ShieldCheck, Trash2, User } from "lucide-react";
 import { SaveFromAppsSheet } from "@/components/SaveFromAppsSheet";
 
 interface UserProfile {
@@ -18,23 +26,15 @@ interface UserProfile {
   avatar_url: string | null;
 }
 
-interface Subscription {
-  id: string;
-  status: string;
-  subscription_plans?: {
-    name: string;
-    description: string | null;
-    price_monthly: number;
-  };
-  current_period_end?: string;
-}
-
 const Account = () => {
   const { user, signOut } = useAuth();
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { toast } = useToast();
-  const [subscription, setSubscription] = useState<Subscription | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const [fullName, setFullName] = useState("");
   const [loading, setLoading] = useState(false);
   const [profileLoading, setProfileLoading] = useState(true);
@@ -42,7 +42,6 @@ const Account = () => {
   useEffect(() => {
     if (user) {
       fetchProfile();
-      fetchSubscription();
     }
   }, [user]);
 
@@ -67,34 +66,6 @@ const Account = () => {
       });
     }
     setProfileLoading(false);
-  };
-
-  const fetchSubscription = async () => {
-    if (!user) return;
-
-    try {
-      const { user: userData } = await api.getUserProfile();
-      const sub = userData?.subscription;
-      if (!sub) {
-        setSubscription(null);
-        return;
-      }
-
-      setSubscription({
-        id: sub.id,
-        status: sub.status,
-        current_period_end: sub.currentPeriodEnd,
-        subscription_plans: sub.plan
-          ? {
-              name: sub.plan.name,
-              description: sub.plan.description ?? null,
-              price_monthly: Number(sub.plan.priceMonthly ?? 0),
-            }
-          : undefined,
-      });
-    } catch {
-      setSubscription(null);
-    }
   };
 
   const handleUpdateProfile = async () => {
@@ -128,6 +99,44 @@ const Account = () => {
   const handleSignOut = async () => {
     await signOut();
     navigate("/login");
+  };
+
+  const handleSignOutEverywhere = async () => {
+    setSigningOutAll(true);
+    try {
+      await api.logoutAll();
+      await signOut();
+      toast({ title: t("common.success"), description: t("account.signedOutEverywhere") });
+      navigate("/login");
+    } catch (error: unknown) {
+      toast({
+        title: t("common.error"),
+        description: error instanceof Error ? error.message : t("common.error"),
+        variant: "destructive",
+      });
+    } finally {
+      setSigningOutAll(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deletePassword) return;
+    setDeleting(true);
+    try {
+      await api.deleteAccount(deletePassword);
+      await signOut();
+      toast({ title: t("common.success"), description: t("account.accountDeleted") });
+      navigate("/");
+    } catch (error: unknown) {
+      toast({
+        title: t("common.error"),
+        description: error instanceof Error ? error.message : t("common.error"),
+        variant: "destructive",
+      });
+    } finally {
+      setDeleting(false);
+    }
   };
 
   if (profileLoading) {
@@ -216,52 +225,75 @@ const Account = () => {
           >
             <div className="mb-6 flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-100 text-sky-600">
-                <CreditCard className="h-5 w-5" />
+                <ShieldCheck className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-lg font-bold text-gray-900">{t("account.subscription")}</h2>
-                <p className="text-sm text-gray-500">{t("account.subscriptionDesc")}</p>
+                <h2 className="text-lg font-bold text-gray-900">{t("account.security")}</h2>
+                <p className="text-sm text-gray-500">{t("account.securityDesc")}</p>
               </div>
             </div>
 
-            {subscription && subscription.subscription_plans ? (
-              <div className="space-y-4 rounded-xl border border-gray-100 bg-gray-50 p-4 sm:p-5">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <p className="font-semibold text-gray-900">
-                      {subscription.subscription_plans.name} {t("account.planSuffix")}
-                    </p>
-                    {subscription.subscription_plans.description && (
-                      <p className="mt-1 text-sm text-gray-500">
-                        {subscription.subscription_plans.description}
-                      </p>
-                    )}
-                  </div>
-                  <div className="sm:text-end">
-                    <p className="font-semibold text-indigo-600">
-                      ${subscription.subscription_plans.price_monthly}
-                      {t("account.perMonth")}
-                    </p>
-                    <p className="mt-1 text-xs capitalize text-gray-500">
-                      {t("account.status")} {subscription.status}
-                    </p>
-                  </div>
-                </div>
-                {subscription.current_period_end && (
-                  <>
-                    <Separator />
-                    <p className="text-sm text-gray-500">
-                      {t("account.periodEnds")}{" "}
-                      {new Date(subscription.current_period_end).toLocaleDateString()}
-                    </p>
-                  </>
-                )}
+            <div className="space-y-5">
+              <Button
+                variant="outline"
+                onClick={handleSignOutEverywhere}
+                disabled={signingOutAll}
+                className="rounded-full"
+              >
+                <LogOut className="me-2 h-4 w-4" />
+                {t("account.signOutEverywhere")}
+              </Button>
+
+              <div className="rounded-xl border border-red-100 bg-red-50/60 p-4">
+                <p className="font-semibold text-red-900">{t("account.deleteAccount")}</p>
+                <p className="mt-1 text-sm text-red-800/80">{t("account.deleteAccountDesc")}</p>
+                <p className="mt-1 text-xs text-red-800/70">{t("account.exportBeforeDelete")}</p>
+                <Button
+                  variant="destructive"
+                  className="mt-3 rounded-full"
+                  onClick={() => {
+                    setDeletePassword("");
+                    setDeleteOpen(true);
+                  }}
+                >
+                  <Trash2 className="me-2 h-4 w-4" />
+                  {t("account.deleteAccount")}
+                </Button>
               </div>
-            ) : (
-              <p className="rounded-xl border border-dashed border-gray-200 bg-gray-50 px-4 py-8 text-center text-sm text-gray-500">
-                {t("account.noSubscription")}
-              </p>
-            )}
+            </div>
+
+            <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+              <AlertDialogContent>
+                <form onSubmit={handleDeleteAccount} className="space-y-4">
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t("account.deleteConfirmTitle")}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("account.deleteConfirmDesc")}</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <div className="space-y-2">
+                    <Label htmlFor="delete-password" className="text-gray-700">
+                      {t("auth.password")}
+                    </Label>
+                    <Input
+                      id="delete-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={deletePassword}
+                      onChange={(e) => setDeletePassword(e.target.value)}
+                      className="rounded-xl"
+                      required
+                    />
+                  </div>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel type="button" disabled={deleting}>
+                      {t("common.cancel")}
+                    </AlertDialogCancel>
+                    <Button type="submit" variant="destructive" disabled={deleting || !deletePassword}>
+                      {deleting ? t("account.deleting") : t("account.deleteConfirmButton")}
+                    </Button>
+                  </AlertDialogFooter>
+                </form>
+              </AlertDialogContent>
+            </AlertDialog>
           </section>
 
           <section

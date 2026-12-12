@@ -12,6 +12,26 @@ export function resolveApiBaseUrl(raw?: string): string {
 
 const API_URL = resolveApiBaseUrl(import.meta.env.VITE_API_URL);
 
+/** Error thrown for non-2xx API responses; keeps the status, error code and body. */
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  data: Record<string, unknown>;
+
+  constructor(status: number, data: Record<string, unknown>) {
+    const message =
+      (typeof data.error === 'string' && data.error) ||
+      (typeof data.message === 'string' && data.message) ||
+      (Array.isArray(data.errors) && (data.errors[0] as { msg?: string })?.msg) ||
+      'Request failed';
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = typeof data.code === 'string' ? data.code : undefined;
+    this.data = data;
+  }
+}
+
 function normalizeLink(link: Record<string, unknown>) {
   const isFavorite = Boolean(link.isFavorite ?? link.is_favorite ?? false);
   const remindAt = (link.remindAt ?? link.remind_at ?? null) as string | null;
@@ -86,23 +106,88 @@ class ApiClient {
       const error = await response.json().catch(() => ({
         error: 'An error occurred',
       }));
-      throw new Error(error.error || error.message || 'Request failed');
+      if (response.status === 401 && this.token && !endpoint.startsWith('/auth/login')) {
+        // Session revoked or expired: drop the stale token so the app returns to sign-in.
+        this.setToken(null);
+      }
+      throw new ApiError(response.status, error);
     }
 
     return response.json();
   }
 
   // Auth endpoints
+  /** Returns a token when the account is ready, or `verificationRequired` when an email was sent. */
   async register(email: string, password: string, fullName?: string) {
-    const data = await this.request<{ user: any; token: string }>(
-      '/auth/register',
-      {
-        method: 'POST',
-        body: JSON.stringify({ email, password, fullName }),
-      }
-    );
+    const data = await this.request<{
+      user?: any;
+      token?: string;
+      verificationRequired?: boolean;
+      message?: string;
+    }>('/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ email, password, fullName }),
+    });
+    if (data.token) this.setToken(data.token);
+    return data;
+  }
+
+  async verifyEmail(token: string) {
+    const data = await this.request<{ user: any; token: string }>('/auth/verify-email', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
     this.setToken(data.token);
     return data;
+  }
+
+  async resendVerification(email: string) {
+    return this.request<{ message: string }>('/auth/resend-verification', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async forgotPassword(email: string) {
+    return this.request<{ message: string }>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  }
+
+  async resetPassword(token: string, password: string) {
+    const data = await this.request<{ user: any; token: string }>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ token, password }),
+    });
+    this.setToken(data.token);
+    return data;
+  }
+
+  async logoutAll() {
+    return this.request<{ message: string }>('/auth/logout-all', { method: 'POST' });
+  }
+
+  async deleteAccount(password: string) {
+    const data = await this.request<{ message: string }>('/users/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ password }),
+    });
+    this.setToken(null);
+    return data;
+  }
+
+  async sendContactMessage(message: {
+    name: string;
+    email: string;
+    subject: string;
+    message: string;
+    website?: string;
+  }) {
+    return this.request<{ message: string }>('/contact', {
+      method: 'POST',
+      body: JSON.stringify(message),
+    });
   }
 
   async login(email: string, password: string) {
@@ -262,25 +347,15 @@ class ApiClient {
 		throw new Error(err.error);
 	}
 
-	// Metadata extraction endpoint - uses AI to generate title and description
+	// Metadata extraction endpoint (requires a session)
 	async extractMetadata(url: string, content?: string) {
-		// This endpoint doesn't require authentication
-		const response = await fetch(`${this.baseUrl}/metadata/extract`, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
+		return this.request<{ title: string; description: string; platform: string }>(
+			'/metadata/extract',
+			{
+				method: 'POST',
+				body: JSON.stringify({ url, content }),
 			},
-			body: JSON.stringify({ url, content }),
-		});
-
-		if (!response.ok) {
-			const error = await response.json().catch(() => ({
-				error: 'Failed to extract metadata',
-			}));
-			throw new Error(error.error || error.message || 'Request failed');
-		}
-
-		return response.json();
+		);
 	}
 
   // Category endpoints

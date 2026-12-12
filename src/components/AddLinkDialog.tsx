@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Plus, ClipboardPaste } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { ToastAction } from "@/components/ui/toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { extractUrlMetadata, detectPlatformFromUrl } from "@/lib/urlMetadata";
@@ -56,6 +57,8 @@ interface AddLinkDialogProps {
     categoryName?: string;
   } | null;
   onCreatePrefillConsumed?: () => void;
+  /** Called when the user chooses to open a link they already saved (duplicate warning). */
+  onOpenExisting?: (linkId: string) => void;
 }
 
 function toDatetimeLocalValue(iso?: string | null): string {
@@ -123,6 +126,7 @@ export const AddLinkDialog = ({
   onEditComplete,
   createPrefill,
   onCreatePrefillConsumed,
+  onOpenExisting,
 }: AddLinkDialogProps) => {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
@@ -522,13 +526,16 @@ export const AddLinkDialog = ({
       }
     }
 
-    // If category name is provided but no category ID, create the category
+    // A typed category name always wins over the dropdown (which may hold an auto-picked
+    // platform category). If it cannot be created, stop instead of saving somewhere else.
     let finalCategoryId = categoryId;
-    if (categoryName.trim() && !categoryId) {
-      const newCategoryId = await findOrCreateCategory(categoryName.trim());
-      if (newCategoryId) {
-        finalCategoryId = newCategoryId;
+    if (categoryName.trim()) {
+      const typedCategoryId = await findOrCreateCategory(categoryName.trim());
+      if (!typedCategoryId) {
+        setLoading(false);
+        return;
       }
+      finalCategoryId = typedCategoryId;
     }
 
     const remindAt = fromDatetimeLocalValue(remindAtLocal);
@@ -586,6 +593,28 @@ export const AddLinkDialog = ({
       }
       onLinkAdded();
     } catch (error: unknown) {
+      if (error instanceof ApiError && error.code === "DUPLICATE_LINK") {
+        const existing = error.data.existingLink as { id?: string; title?: string } | undefined;
+        const existingId = existing?.id;
+        toast({
+          title: t("addLink.duplicateTitle"),
+          description: t("addLink.duplicateDesc", { title: existing?.title ?? submitUrl }),
+          action:
+            existingId && onOpenExisting && existingId !== linkToEdit?.id ? (
+              <ToastAction
+                altText={t("addLink.openExisting")}
+                onClick={() => {
+                  setOpen(false);
+                  onEditComplete?.();
+                  onOpenExisting(existingId);
+                }}
+              >
+                {t("addLink.openExisting")}
+              </ToastAction>
+            ) : undefined,
+        });
+        return;
+      }
       const message = error instanceof Error ? error.message : isEditMode ? t("addLink.updateFailed") : t("addLink.saveFailed");
       toast({
         title: t("common.error"),
@@ -705,7 +734,13 @@ export const AddLinkDialog = ({
           <div className="space-y-2">
             <Label htmlFor="category" className="text-gray-700">{t("addLink.categoryOptional")}</Label>
             <div className="space-y-2">
-              <Select value={categoryId} onValueChange={setCategoryId}>
+              <Select
+                value={categoryId}
+                onValueChange={(value) => {
+                  setCategoryId(value);
+                  setCategoryName("");
+                }}
+              >
                 <SelectTrigger className={formSelectTriggerClass}>
                   <SelectValue placeholder={t("addLink.selectCategory")} />
                 </SelectTrigger>
@@ -727,7 +762,11 @@ export const AddLinkDialog = ({
                 <Input
                   placeholder={t("addLink.newCategoryPlaceholder")}
                   value={categoryName}
-                  onChange={(e) => setCategoryName(e.target.value)}
+                  onChange={(e) => {
+                    setCategoryName(e.target.value);
+                    // Typing a name replaces the dropdown choice so the UI shows what will be saved.
+                    if (e.target.value.trim()) setCategoryId("");
+                  }}
                   className={formFieldClass}
                   onBlur={() => {
                     void syncCategoryNameToExisting();

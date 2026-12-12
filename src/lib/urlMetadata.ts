@@ -80,10 +80,12 @@ export async function extractUrlMetadata(
   // Try backend AI service first
   try {
     const API_URL = resolveApiBaseUrl(import.meta.env.VITE_API_URL);
+    const token = typeof window !== 'undefined' ? localStorage.getItem('auth_token') : null;
     const response = await fetch(`${API_URL}/metadata/extract`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(token && { Authorization: `Bearer ${token}` }),
       },
       body: JSON.stringify({ url, content: providedContent }),
     });

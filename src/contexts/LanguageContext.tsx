@@ -24,10 +24,24 @@ interface LanguageContextValue {
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 
+/** `?lang=ar` / `?lang=en` in the URL wins (shareable, indexable), then the saved choice. */
 function readStoredLocale(): Locale {
   if (typeof window === "undefined") return "en";
+  const fromUrl = new URLSearchParams(window.location.search).get("lang");
+  if (fromUrl === "ar" || fromUrl === "en") {
+    try {
+      localStorage.setItem(LOCALE_STORAGE_KEY, fromUrl);
+    } catch {
+      /* ignore */
+    }
+    return fromUrl;
+  }
   const stored = localStorage.getItem(LOCALE_STORAGE_KEY);
   return stored === "ar" ? "ar" : "en";
+}
+
+function setMeta(selector: string, attr: "content", value: string) {
+  document.querySelector(selector)?.setAttribute(attr, value);
 }
 
 export const LanguageProvider = ({ children }: { children: ReactNode }) => {
@@ -42,6 +56,13 @@ export const LanguageProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     document.documentElement.lang = locale;
     document.documentElement.dir = dir;
+    const title = translate(locale, "meta.title");
+    const description = translate(locale, "meta.description");
+    document.title = title;
+    setMeta('meta[name="description"]', "content", description);
+    setMeta('meta[property="og:title"]', "content", title);
+    setMeta('meta[property="og:description"]', "content", description);
+    setMeta('meta[property="og:locale"]', "content", locale === "ar" ? "ar_AR" : "en_US");
   }, [locale, dir]);
 
   const t = useCallback(

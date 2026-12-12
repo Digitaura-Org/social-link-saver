@@ -4,6 +4,8 @@ import prisma from '../lib/prisma.js';
 import { parseOptionalBoolean, parseRequiredBoolean } from '../lib/linkUtils.js';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware.js';
 import { extractMetadataWithAI } from '../lib/aiMetadata.js';
+import { assertPublicHttpUrl, BlockedUrlError } from '../lib/safeFetch.js';
+import { normalizeUrlForCompare } from '../lib/linkUtils.js';
 import {
   linkInclude,
   mapLinkTags,
@@ -21,6 +23,16 @@ function escapeCsv(value: string): string {
     return `"${value.replace(/"/g, '""')}"`;
   }
   return value;
+}
+
+/** Same link already saved by this user (compared after URL normalisation)? */
+async function findDuplicateLink(userId: string, url: string, excludeId?: string) {
+  const target = normalizeUrlForCompare(url);
+  const links = await prisma.link.findMany({
+    where: { userId, ...(excludeId && { id: { not: excludeId } }) },
+    select: { id: true, title: true, url: true },
+  });
+  return links.find((l) => normalizeUrlForCompare(l.url) === target) ?? null;
 }
 
 // Export must be before /:id
@@ -108,7 +120,7 @@ router.post('/import', async (req: AuthRequest, res: Response) => {
       where: { userId },
       select: { url: true },
     });
-    const existingUrls = new Set(existing.map((l) => l.url));
+    const existingUrls = new Set(existing.map((l) => normalizeUrlForCompare(l.url)));
 
     const categories = await prisma.category.findMany({
       where: { userId },
@@ -142,7 +154,7 @@ router.post('/import', async (req: AuthRequest, res: Response) => {
         continue;
       }
 
-      if (existingUrls.has(url)) {
+      if (existingUrls.has(normalizeUrlForCompare(url))) {
         skipped += 1;
         continue;
       }
@@ -189,7 +201,7 @@ router.post('/import', async (req: AuthRequest, res: Response) => {
         if (tags.length > 0) {
           await syncLinkTags(link.id, userId, tags);
         }
-        existingUrls.add(url);
+        existingUrls.add(normalizeUrlForCompare(url));
         imported += 1;
       } catch (err) {
         skipped += 1;
@@ -362,6 +374,15 @@ router.post(
         return res.status(400).json({ error: 'remindAt must be a valid date or null' });
       }
 
+      const duplicate = await findDuplicateLink(userId, url);
+      if (duplicate) {
+        return res.status(409).json({
+          error: 'You already saved this link',
+          code: 'DUPLICATE_LINK',
+          existingLink: { id: duplicate.id, title: duplicate.title },
+        });
+      }
+
       if (categoryId) {
         const category = await prisma.category.findFirst({
           where: {
@@ -443,6 +464,17 @@ router.put(
 
       if (!existingLink) {
         return res.status(404).json({ error: 'Link not found' });
+      }
+
+      if (url) {
+        const duplicate = await findDuplicateLink(userId, url, id);
+        if (duplicate) {
+          return res.status(409).json({
+            error: 'You already saved this link',
+            code: 'DUPLICATE_LINK',
+            existingLink: { id: duplicate.id, title: duplicate.title },
+          });
+        }
       }
 
       if (categoryId) {
@@ -531,6 +563,15 @@ router.post('/ai-metadata', async (req: AuthRequest, res: Response) => {
       return res.status(400).json({
         error: 'URL is required for metadata extraction',
       });
+    }
+
+    try {
+      await assertPublicHttpUrl(url);
+    } catch (e) {
+      if (e instanceof BlockedUrlError) {
+        return res.status(400).json({ error: e.message });
+      }
+      throw e;
     }
 
     const result = await extractMetadataWithAI(url, originalDescription);

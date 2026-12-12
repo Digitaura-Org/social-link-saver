@@ -388,13 +388,18 @@ const Index = () => {
         const d = new Date(link.remindAt);
         return !Number.isNaN(d.getTime()) && d.getTime() <= Date.now();
       })();
-    const q = searchQuery.toLowerCase();
+    const q = searchQuery.trim().toLowerCase();
+    const categoryName = linkCatId
+      ? categories.find((c) => c.id === linkCatId)?.name.toLowerCase() ?? ""
+      : "";
     const searchMatch =
-      searchQuery === "" ||
+      q === "" ||
       link.title.toLowerCase().includes(q) ||
+      link.url.toLowerCase().includes(q) ||
       link.description?.toLowerCase().includes(q) ||
       link.platform.toLowerCase().includes(q) ||
-      (link.tags ?? []).some((tag) => tag.name.includes(q));
+      categoryName.includes(q) ||
+      (link.tags ?? []).some((tag) => tag.name.toLowerCase().includes(q));
     return categoryMatch && platformMatch && favoritesMatch && tagMatch && reminderMatch && searchMatch;
   })
     .sort((a, b) => {
@@ -462,6 +467,25 @@ const Index = () => {
       setCurrentPage(totalPages);
     }
   }, [currentPage, totalPages]);
+
+  const openExistingLink = useCallback(
+    (id: string) => {
+      const existing = links.find((l) => l.id === id);
+      if (!existing) return;
+      setLinkToEdit({
+        id: existing.id,
+        title: existing.title,
+        url: existing.url,
+        description: existing.description,
+        platform: existing.platform,
+        category_id: existing.category_id ?? existing.categoryId,
+        isFavorite: existing.isFavorite,
+        tags: (existing.tags ?? []).map((tag) => tag.name),
+        remindAt: existing.remindAt,
+      });
+    },
+    [links],
+  );
 
   const handleFavoriteChange = useCallback((id: string, isFavorite: boolean) => {
     setLinks((prev) =>
@@ -574,6 +598,7 @@ const Index = () => {
             onCategoriesChange={fetchData}
             createPrefill={createPrefill}
             onCreatePrefillConsumed={() => setCreatePrefill(null)}
+            onOpenExisting={openExistingLink}
           />
           <SaveFromAppsSheet />
           <ExportImportDialog onImported={() => void fetchData()} />

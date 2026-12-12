@@ -12,7 +12,7 @@ export const errorHandler = (
   if (err.name === 'PrismaClientKnownRequestError') {
     return res.status(400).json({
       error: 'Database error',
-      message: err.message,
+      ...(process.env.NODE_ENV === 'development' && { message: err.message }),
     });
   }
 

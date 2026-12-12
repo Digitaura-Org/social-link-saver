@@ -1,4 +1,5 @@
 import { fetchOEmbedMetadata } from "./oembedMetadata.js";
+import { safeFetchText } from "./safeFetch.js";
 
 interface MetadataResult {
 	title: string;
@@ -121,36 +122,29 @@ function isUsefulText(value: string | undefined | null, knownUrl?: string): valu
  * Fetches HTML content from a URL using server-side fetch
  */
 async function fetchPageContent(url: string): Promise<string> {
-	try {
-		const response = await fetch(url, {
-			headers: {
-				'User-Agent':
-					'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-				Accept:
-					'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
-				'Accept-Language': 'en-US,en;q=0.9',
-				'Cache-Control': 'no-cache',
-				'Upgrade-Insecure-Requests': '1',
-			},
-			redirect: 'follow',
-			signal: AbortSignal.timeout(10000),
-		});
+	const response = await safeFetchText(url, {
+		headers: {
+			'User-Agent':
+				'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+			Accept:
+				'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+			'Accept-Language': 'en-US,en;q=0.9',
+			'Cache-Control': 'no-cache',
+		},
+		timeoutMs: 10000,
+	});
 
-		if (!response.ok) {
-			throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-		}
-
-		return await response.text();
-	} catch (error) {
-		console.error('Error fetching page content:', error);
-		throw new Error(`Failed to fetch page: ${error instanceof Error ? error.message : 'Unknown error'}`);
+	if (!response.ok) {
+		throw new Error(`HTTP ${response.status}`);
 	}
+
+	return response.text;
 }
 
 function metaContent(html: string, ...patterns: RegExp[]): string {
 	for (const pattern of patterns) {
 		const match = html.match(pattern);
-		const value = match?.[1]?.trim();
+		const value = (match?.[1] ?? match?.[2])?.trim();
 		if (value) {
 			return decodeBasicEntities(value);
 		}
@@ -166,7 +160,37 @@ function decodeBasicEntities(value: string): string {
 		.replace(/&lt;/g, '<')
 		.replace(/&gt;/g, '>')
 		.replace(/&nbsp;/g, ' ')
+		.replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
+		.replace(/&#x([0-9a-f]+);/gi, (_, code: string) => String.fromCodePoint(parseInt(code, 16)))
+		.replace(/\s+/g, ' ')
 		.trim();
+}
+
+const DESCRIPTION_MAX = 300;
+const TITLE_MAX = 200;
+
+/** Cut text at the last sentence end before `max`; fall back to a word boundary with an ellipsis. */
+export function truncateAtSentence(value: string, max: number): string {
+	const text = value.replace(/\s+/g, ' ').trim();
+	if (text.length <= max) return text;
+	const slice = text.slice(0, max);
+	const sentenceEnd = Math.max(
+		slice.lastIndexOf('. '),
+		slice.lastIndexOf('! '),
+		slice.lastIndexOf('? '),
+		slice.lastIndexOf('。'),
+	);
+	if (sentenceEnd >= max * 0.4) return slice.slice(0, sentenceEnd + 1).trim();
+	const space = slice.lastIndexOf(' ');
+	return `${slice.slice(0, space > max * 0.6 ? space : max).trim()}…`;
+}
+
+function domainTitle(url: string): string {
+	try {
+		return new URL(url).hostname.replace(/^www\./, '');
+	} catch {
+		return '';
+	}
 }
 
 /**
@@ -175,30 +199,30 @@ function decodeBasicEntities(value: string): string {
 function extractMetaFromHTML(html: string): HtmlMeta {
 	const ogTitle = metaContent(
 		html,
-		/property=["']og:title["'][^>]*content=["']([^"']+)["']/i,
-		/content=["']([^"']+)["'][^>]*property=["']og:title["']/i,
+		/property=["']og:title["'][^>]*content=(?:"([^"]+)"|'([^']+)')/i,
+		/content=(?:"([^"]+)"|'([^']+)')[^>]*property=["']og:title["']/i,
 	);
 	const twitterTitle = metaContent(
 		html,
-		/name=["']twitter:title["'][^>]*content=["']([^"']+)["']/i,
-		/content=["']([^"']+)["'][^>]*name=["']twitter:title["']/i,
+		/name=["']twitter:title["'][^>]*content=(?:"([^"]+)"|'([^']+)')/i,
+		/content=(?:"([^"]+)"|'([^']+)')[^>]*name=["']twitter:title["']/i,
 	);
 	const titleTag = metaContent(html, /<title[^>]*>([\s\S]*?)<\/title>/i);
 
 	const ogDescription = metaContent(
 		html,
-		/property=["']og:description["'][^>]*content=["']([^"']+)["']/i,
-		/content=["']([^"']+)["'][^>]*property=["']og:description["']/i,
+		/property=["']og:description["'][^>]*content=(?:"([^"]+)"|'([^']+)')/i,
+		/content=(?:"([^"]+)"|'([^']+)')[^>]*property=["']og:description["']/i,
 	);
 	const twitterDescription = metaContent(
 		html,
-		/name=["']twitter:description["'][^>]*content=["']([^"']+)["']/i,
-		/content=["']([^"']+)["'][^>]*name=["']twitter:description["']/i,
+		/name=["']twitter:description["'][^>]*content=(?:"([^"]+)"|'([^']+)')/i,
+		/content=(?:"([^"]+)"|'([^']+)')[^>]*name=["']twitter:description["']/i,
 	);
 	const metaDescription = metaContent(
 		html,
-		/name=["']description["'][^>]*content=["']([^"']+)["']/i,
-		/content=["']([^"']+)["'][^>]*name=["']description["']/i,
+		/name=["']description["'][^>]*content=(?:"([^"]+)"|'([^']+)')/i,
+		/content=(?:"([^"]+)"|'([^']+)')[^>]*name=["']description["']/i,
 	);
 
 	return {
@@ -315,21 +339,25 @@ export async function extractMetadataWithAI(
 
 	const ogTitle = stripUrls(htmlMeta.title, url);
 	const ogDescription = stripUrls(htmlMeta.description, url);
+
+	// Page body text is only a last resort for the title (social posts that hide OG tags);
+	// it is never used for the description, which produced navigation-menu dumps.
 	const pageCaption = stripUrls(pageText, url);
 
-	const title =
+	const rawTitle =
 		(isUsefulText(oembedTitle, url) && oembedTitle) ||
 		(isUsefulText(ogTitle, url) && ogTitle) ||
 		(isUsefulText(shareCaption, url) && extractTitleFromContent(shareCaption)) ||
-		(isUsefulText(pageCaption, url) && extractTitleFromContent(pageCaption)) ||
-		'';
+		(platform !== 'Other' && isUsefulText(pageCaption, url) && extractTitleFromContent(pageCaption)) ||
+		domainTitle(url);
+	const title = truncateAtSentence(rawTitle, TITLE_MAX);
 
-	const description =
-		(isUsefulText(oembedDescription, url) && oembedDescription.slice(0, 500)) ||
-		(isUsefulText(ogDescription, url) && ogDescription.slice(0, 500)) ||
-		(isUsefulText(shareCaption, url) && shareCaption.slice(0, 500)) ||
-		(isUsefulText(pageCaption, url) && pageCaption.slice(0, 500)) ||
+	const rawDescription =
+		(isUsefulText(oembedDescription, url) && oembedDescription) ||
+		(isUsefulText(ogDescription, url) && ogDescription) ||
+		(isUsefulText(shareCaption, url) && shareCaption) ||
 		'';
+	const description = truncateAtSentence(rawDescription, DESCRIPTION_MAX);
 
 	return {
 		title,

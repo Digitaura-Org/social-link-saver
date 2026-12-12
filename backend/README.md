@@ -221,7 +221,15 @@ Opens at `http://localhost:5555`
 | `JWT_EXPIRES_IN` | JWT expiration time | `7d` |
 | `PORT` | Server port | `3001` |
 | `NODE_ENV` | Environment mode | `development` |
-| `FRONTEND_URL` | Frontend URL for CORS | `http://localhost:5173` |
+| `FRONTEND_URL` | Frontend URL for CORS (exact origin, no trailing slash) | `http://localhost:5173` |
+| `APP_URL` | Public site URL used in email links | `FRONTEND_URL` |
+| `RESEND_API_KEY` | [Resend](https://resend.com) API key for transactional email. Without it emails are only logged | — |
+| `MAIL_FROM` | Sender, e.g. `LinkNest <no-reply@your-domain>` (domain verified in Resend) | — |
+| `CONTACT_TO_EMAIL` | Inbox that receives the contact form | — (form answers 503) |
+| `REQUIRE_EMAIL_VERIFICATION` | Set `false` to skip email confirmation even when mail is configured | on when mail is configured |
+
+Email confirmation and password reset need `RESEND_API_KEY` and `MAIL_FROM`. While they are unset,
+signups log in immediately (as before) and reset links are printed to the server log only.
 
 ## 🚢 Production Deployment
 

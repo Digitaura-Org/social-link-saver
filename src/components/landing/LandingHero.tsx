@@ -86,12 +86,15 @@ export const LandingHero = () => {
               </Button>
             </Link>
             <Button
+              asChild
               size="lg"
               variant="outline"
               className="h-12 w-full rounded-full border-gray-200 px-8 text-base text-gray-700 hover:bg-gray-50 active:scale-95 sm:w-auto"
             >
-              <Play className="h-4 w-4 fill-indigo-600 text-indigo-600" />
-              {t("landing.hero.viewDemo")}
+              <a href="#how-it-works">
+                <Play className="h-4 w-4 fill-indigo-600 text-indigo-600" />
+                {t("nav.howItWorks")}
+              </a>
             </Button>
           </div>
         </div>
