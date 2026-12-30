@@ -300,6 +300,20 @@ class ApiClient {
     );
   }
 
+  /** Save many links at once; the server adds titles and descriptions in the background. */
+  async bulkImportLinks(
+    links: Array<{ url: string; title?: string; description?: string; titled?: boolean; savedAt?: string }>
+  ) {
+    return this.request<{ imported: number; duplicates: number; invalid: number }>('/links/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ links }),
+    });
+  }
+
+  async getBulkImportStatus() {
+    return this.request<{ pending: number; done: number; failed: number }>('/links/bulk/status');
+  }
+
   async getTags() {
     return this.request<{
       tags: Array<{ id: string; name: string; count: number; createdAt: string }>;

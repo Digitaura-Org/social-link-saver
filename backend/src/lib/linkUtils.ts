@@ -21,6 +21,9 @@ export function normalizeUrlForCompare(raw: string): string {
   try {
     const url = new URL(raw.trim());
     const host = url.hostname.toLowerCase().replace(/^(www|m|mobile)\./, '');
+    // TikTok exports leave out the author, so compare its videos by id alone.
+    const tiktokId = /(^|\.)tiktok\.com$/.test(host) && url.pathname.match(/\/video\/(\d+)/)?.[1];
+    if (tiktokId) return `tiktok.com/video/${tiktokId}`;
     const params = [...url.searchParams.entries()]
       .filter(([key]) => !TRACKING_PARAMS.test(key))
       .sort(([a], [b]) => a.localeCompare(b));

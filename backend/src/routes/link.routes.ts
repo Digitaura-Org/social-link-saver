@@ -4,6 +4,8 @@ import prisma from '../lib/prisma.js';
 import { parseOptionalBoolean, parseRequiredBoolean } from '../lib/linkUtils.js';
 import { authenticate, AuthRequest } from '../middleware/auth.middleware.js';
 import { extractMetadataWithAI } from '../lib/aiMetadata.js';
+import { bulkImportLinks, BULK_MAX_LINKS } from '../lib/bulkImport.js';
+import { rateLimit } from '../middleware/rateLimit.js';
 import { assertPublicHttpUrl, BlockedUrlError } from '../lib/safeFetch.js';
 import { normalizeUrlForCompare } from '../lib/linkUtils.js';
 import {
@@ -214,6 +216,45 @@ router.post('/import', async (req: AuthRequest, res: Response) => {
   } catch (error) {
     console.error('Import links error:', error);
     res.status(500).json({ error: 'Failed to import links' });
+  }
+});
+
+// Bulk import: saved links from social app exports or a pasted list. Titles are filled in later.
+router.post(
+  '/bulk',
+  rateLimit({
+    limit: 60,
+    windowMs: 60 * 1000,
+    key: (req) => (req as AuthRequest).userId ?? 'unknown',
+  }),
+  async (req: AuthRequest, res: Response) => {
+    try {
+      const items = req.body?.links;
+      if (!Array.isArray(items) || items.length === 0 || items.length > BULK_MAX_LINKS) {
+        return res.status(400).json({ error: `Send between 1 and ${BULK_MAX_LINKS} links at a time` });
+      }
+      res.json(await bulkImportLinks(req.userId!, items));
+    } catch (error) {
+      console.error('Bulk import error:', error);
+      res.status(500).json({ error: 'Failed to import links' });
+    }
+  }
+);
+
+// How far the background title lookup has got for this user (must be before /:id)
+router.get('/bulk/status', async (req: AuthRequest, res: Response) => {
+  try {
+    const groups = await prisma.link.groupBy({
+      by: ['metadataStatus'],
+      where: { userId: req.userId!, metadataStatus: { not: null } },
+      _count: { _all: true },
+    });
+    const count = (status: string) =>
+      groups.find((g) => g.metadataStatus === status)?._count._all ?? 0;
+    res.json({ pending: count('pending'), done: count('done'), failed: count('failed') + count('needs_key') });
+  } catch (error) {
+    console.error('Bulk status error:', error);
+    res.status(500).json({ error: 'Failed to fetch import status' });
   }
 });
 
@@ -496,6 +537,8 @@ router.put(
           ...(url && { url }),
           ...(title && { title }),
           ...(description !== undefined && { description }),
+          // The user has taken over this link: stop the background lookup from replacing their text.
+          ...((title || description !== undefined) && { metadataStatus: null }),
           ...(platform && { platform }),
           ...(categoryId !== undefined && { categoryId: categoryId || null }),
           ...(isFavorite !== undefined && { isFavorite }),

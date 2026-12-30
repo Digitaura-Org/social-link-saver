@@ -10,6 +10,7 @@ import Landing from "./pages/Landing";
 import Contact from "./pages/Contact";
 import Index from "./pages/Index";
 import Categories from "./pages/Categories";
+import BulkImport from "./pages/BulkImport";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import Account from "./pages/Account";
@@ -56,6 +57,14 @@ const App = () => (
                 element={
                   <ProtectedRoute>
                     <Categories />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/app/import"
+                element={
+                  <ProtectedRoute>
+                    <BulkImport />
                   </ProtectedRoute>
                 }
               />

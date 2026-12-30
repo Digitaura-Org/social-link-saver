@@ -60,6 +60,9 @@ model Link {
   userId      String    @map("user_id") @db.Char(36)
   isFavorite  Boolean   @default(false) @map("is_favorite")
   remindAt    DateTime? @map("remind_at")
+  /// Bulk imports: 'pending' until the background lookup ends (see metadataWorker.ts). Null = not queued.
+  metadataStatus   String? @map("metadata_status") @db.VarChar(16)
+  metadataAttempts Int     @default(0) @map("metadata_attempts")
   createdAt   DateTime  @default(now()) @map("created_at")
 
   // Relations
@@ -71,6 +74,7 @@ model Link {
   @@index([categoryId])
   @@index([userId, isFavorite])
   @@index([userId, remindAt])
+  @@index([metadataStatus, platform])
   @@map("links")
 }
 

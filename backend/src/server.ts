@@ -12,9 +12,11 @@ import tagRoutes from './routes/tag.routes.js';
 import contactRoutes from './routes/contact.routes.js';
 import {
   ensureAuthSchema,
+  ensureLinkMetadataSchema,
   ensureLinksFavoritesColumn,
   ensureTagsAndRemindersSchema,
 } from './lib/ensureSchema.js';
+import { startMetadataWorker } from './lib/metadataWorker.js';
 
 dotenv.config();
 
@@ -96,6 +98,8 @@ app.listen(PORT, async () => {
   await ensureLinksFavoritesColumn();
   await ensureTagsAndRemindersSchema();
   await ensureAuthSchema();
+  await ensureLinkMetadataSchema();
+  startMetadataWorker();
   console.log(`🚀 Server running on http://localhost:${PORT}`);
   console.log(`📡 Frontend URL: ${FRONTEND_URL}`);
 });
