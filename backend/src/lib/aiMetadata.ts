@@ -29,6 +29,9 @@ const USELESS_TITLES = new Set([
 	"sign up",
 	"facebook – log in or sign up",
 	"instagram • login",
+	"please wait...",
+	"tiktok - make your day",
+	"view this post on instagram",
 ]);
 
 /**
@@ -39,29 +42,31 @@ export function detectPlatformFromUrl(url: string): string {
 		const urlObj = new URL(url);
 		const hostname = urlObj.hostname.toLowerCase();
 		const domain = hostname.replace(/^www\./, '');
+		// Whole-domain match: a plain substring test would file netflix.com under "x.com".
+		const isDomain = (name: string) => domain === name || domain.endsWith(`.${name}`);
 
-		if (domain.includes('facebook.com') || domain.includes('fb.com')) {
+		if (isDomain('facebook.com') || isDomain('fb.com') || isDomain('fb.watch')) {
 			return 'Facebook';
 		}
-		if (domain.includes('instagram.com')) {
+		if (isDomain('instagram.com')) {
 			return 'Instagram';
 		}
-		if (domain.includes('twitter.com') || domain.includes('x.com')) {
+		if (isDomain('twitter.com') || isDomain('x.com')) {
 			return 'Twitter';
 		}
-		if (domain.includes('linkedin.com')) {
+		if (isDomain('linkedin.com') || isDomain('lnkd.in')) {
 			return 'LinkedIn';
 		}
-		if (domain.includes('youtube.com') || domain.includes('youtu.be')) {
+		if (isDomain('youtube.com') || isDomain('youtu.be')) {
 			return 'YouTube';
 		}
-		if (domain.includes('tiktok.com')) {
+		if (isDomain('tiktok.com') || isDomain('tiktokv.com')) {
 			return 'TikTok';
 		}
-		if (domain.includes('pinterest.com')) {
+		if (isDomain('pinterest.com') || isDomain('pin.it')) {
 			return 'Pinterest';
 		}
-		if (domain.includes('reddit.com')) {
+		if (isDomain('reddit.com') || isDomain('redd.it')) {
 			return 'Reddit';
 		}
 
@@ -364,4 +369,41 @@ export async function extractMetadataWithAI(
 		description,
 		platform,
 	};
+}
+
+/** Titles that sites serve on login walls and error pages instead of the post itself. */
+const WALL_TITLE_RE =
+	/^(log ?in|sign ?up|log into|create an account|instagram$|facebook$|tiktok - make your day|page not found|error|access denied|just a moment|attention required|content isn.t available|before you continue)|[•|·-] (log ?in|sign ?up)\b/i;
+
+/**
+ * Metadata for one bulk-imported link. Unlike extractMetadataWithAI it returns empty strings
+ * rather than guessing, so the caller can keep its readable placeholder title.
+ * Throws MicrolinkUnavailableError when the lookup should be repeated after the quota resets.
+ */
+export async function extractBulkMetadata(url: string): Promise<{ title: string; description: string }> {
+	const usable = (value: string, max: number) => {
+		const text = stripUrls(value, url);
+		return isUsefulText(text, url) && !WALL_TITLE_RE.test(text) ? truncateAtSentence(text, max) : '';
+	};
+	const result = (rawTitle: string, rawDescription: string) => {
+		const title = usable(rawTitle, TITLE_MAX);
+		// Without a real title the description is login-wall boilerplate as well.
+		const description = title ? usable(rawDescription, DESCRIPTION_MAX) : '';
+		return { title, description: description === title ? '' : description };
+	};
+
+	const oembed = await fetchOEmbedMetadata(url, { bulk: true });
+	const found = result(oembed?.title ?? '', oembed?.description ?? '');
+	if (found.title) return found;
+
+	// These two answer servers with a bot check or login page, so don't bother them for nothing.
+	const platform = detectPlatformFromUrl(url);
+	if (platform === 'TikTok' || platform === 'Instagram') return found;
+
+	try {
+		const meta = extractMetaFromHTML(await fetchPageContent(url));
+		return result(meta.title, meta.description);
+	} catch {
+		return found; // blocked, private or deleted: the placeholder title stays
+	}
 }

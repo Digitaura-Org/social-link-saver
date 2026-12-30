@@ -11,30 +11,32 @@ export function detectPlatformFromUrl(url: string): string {
     
     // Remove www. prefix
     const domain = hostname.replace(/^www\./, '');
+    // Whole-domain match: a plain substring test would file netflix.com under "x.com".
+    const isDomain = (name: string) => domain === name || domain.endsWith(`.${name}`);
     
     // Platform detection
-    if (domain.includes('facebook.com') || domain.includes('fb.com')) {
+    if (isDomain('facebook.com') || isDomain('fb.com') || isDomain('fb.watch')) {
       return 'Facebook';
     }
-    if (domain.includes('instagram.com')) {
+    if (isDomain('instagram.com')) {
       return 'Instagram';
     }
-    if (domain.includes('twitter.com') || domain.includes('x.com')) {
+    if (isDomain('twitter.com') || isDomain('x.com')) {
       return 'Twitter';
     }
-    if (domain.includes('linkedin.com')) {
+    if (isDomain('linkedin.com') || isDomain('lnkd.in')) {
       return 'LinkedIn';
     }
-    if (domain.includes('youtube.com') || domain.includes('youtu.be')) {
+    if (isDomain('youtube.com') || isDomain('youtu.be')) {
       return 'YouTube';
     }
-    if (domain.includes('tiktok.com')) {
+    if (isDomain('tiktok.com') || isDomain('tiktokv.com')) {
       return 'TikTok';
     }
-    if (domain.includes('pinterest.com')) {
+    if (isDomain('pinterest.com') || isDomain('pin.it')) {
       return 'Pinterest';
     }
-    if (domain.includes('reddit.com')) {
+    if (isDomain('reddit.com') || isDomain('redd.it')) {
       return 'Reddit';
     }
     

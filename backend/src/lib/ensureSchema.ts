@@ -116,3 +116,19 @@ export async function ensureAuthSchema(): Promise<void> {
     'ensured auth_tokens table'
   );
 }
+
+/** Idempotent: background title lookup state for bulk-imported links. */
+export async function ensureLinkMetadataSchema(): Promise<void> {
+  await runSql(
+    'ALTER TABLE `links` ADD COLUMN `metadata_status` VARCHAR(16) NULL',
+    'added links.metadata_status column'
+  );
+  await runSql(
+    'ALTER TABLE `links` ADD COLUMN `metadata_attempts` INTEGER NOT NULL DEFAULT 0',
+    'added links.metadata_attempts column'
+  );
+  await runSql(
+    'CREATE INDEX `links_metadata_status_platform_idx` ON `links`(`metadata_status`, `platform`)',
+    'added links metadata status index'
+  );
+}

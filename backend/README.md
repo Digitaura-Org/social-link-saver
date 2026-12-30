@@ -226,6 +226,7 @@ Opens at `http://localhost:5555`
 | `RESEND_API_KEY` | [Resend](https://resend.com) API key for transactional email. Without it emails are only logged | — |
 | `MAIL_FROM` | Sender, e.g. `LinkNest <no-reply@your-domain>` (domain verified in Resend) | — |
 | `CONTACT_TO_EMAIL` | Inbox that receives the contact form | — (form answers 503) |
+| `MICROLINK_API_KEY` | [Microlink](https://microlink.io) key. Needed for real TikTok and Instagram titles in bulk imports; without it those links keep a simple title such as "Instagram reel by @name" and are retried once a key is set | — |
 | `REQUIRE_EMAIL_VERIFICATION` | Set `false` to skip email confirmation even when mail is configured | on when mail is configured |
 
 Email confirmation and password reset need `RESEND_API_KEY` and `MAIL_FROM`. While they are unset,

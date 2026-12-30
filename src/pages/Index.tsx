@@ -29,7 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Search, Bookmark, Filter, BarChart3, FolderTree, Tags, Star, ChevronLeft, ChevronRight, RefreshCw, Settings, Bell } from "lucide-react";
+import { Search, Bookmark, Filter, BarChart3, FolderTree, Tags, Star, ChevronLeft, ChevronRight, RefreshCw, Settings, Bell, Layers } from "lucide-react";
 import {
   Pagination,
   PaginationContent,
@@ -601,6 +601,16 @@ const Index = () => {
             onOpenExisting={openExistingLink}
           />
           <SaveFromAppsSheet />
+          <Button
+            asChild
+            variant="outline"
+            className="rounded-full border-gray-200 hover:border-indigo-200 hover:bg-indigo-50"
+          >
+            <Link to="/app/import">
+              <Layers className="mr-2 h-4 w-4" />
+              {t("bulkImport.title")}
+            </Link>
+          </Button>
           <ExportImportDialog onImported={() => void fetchData()} />
           <Button
             asChild
